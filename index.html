@@ -1,0 +1,705 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Telegram Mini App — Group MiniChat (Single file)</title>
+
+  <!-- Telegram Web Apps SDK (обязательно в <head>) -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+  <style>
+    /* --- Базовая стилизация: современный минимализм --- */
+    :root{
+      --bg:#0f1724; --card:#0b1220; --muted:#9aa4b2; --accent:#3b82f6; --accent-2:#7c3aed;
+      --glass: rgba(255,255,255,0.03);
+      --danger: #ef4444;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial;
+      background: linear-gradient(180deg,#071026 0%, #071a2b 60%);
+      color:#e6eef8; -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
+      display:flex; align-items:center; justify-content:center; padding:20px;
+    }
+
+    /* Контейнер приложения */
+    .app {
+      width:100%; max-width:1100px; height:calc(100vh - 40px);
+      background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      border-radius:14px; box-shadow: 0 6px 30px rgba(2,6,23,0.7);
+      display:grid; grid-template-columns: 300px 1fr; overflow:hidden;
+      border:1px solid rgba(255,255,255,0.03);
+    }
+
+    /* Sidebar */
+    .sidebar{
+      padding:18px; background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.0));
+      border-right:1px solid rgba(255,255,255,0.02); display:flex; flex-direction:column; gap:12px;
+    }
+    .group-header{display:flex; align-items:center; gap:12px}
+    .avatar{
+      width:56px; height:56px; border-radius:50%; background:linear-gradient(135deg,var(--accent),var(--accent-2));
+      display:flex; align-items:center; justify-content:center; font-weight:700; color:white; font-size:18px;
+      overflow:hidden; flex-shrink:0;
+    }
+    .group-title{font-size:14px; font-weight:600}
+    .group-sub{font-size:12px; color:var(--muted)}
+
+    .tabs{display:flex; gap:8px; margin-top:8px}
+    .tab{flex:1; padding:8px 10px; border-radius:10px; text-align:center; cursor:pointer; font-size:13px}
+    .tab.active{background:linear-gradient(90deg, rgba(59,130,246,0.12), rgba(124,58,237,0.12)); color:var(--accent); font-weight:600}
+
+    .members-list{margin-top:8px; overflow:auto; padding-right:6px}
+    .member{
+      display:flex; gap:10px; align-items:center; padding:8px; border-radius:10px; cursor:context-menu;
+    }
+    .member:hover{background:rgba(255,255,255,0.02)}
+    .member .name{font-weight:600}
+    .member .meta{font-size:12px; color:var(--muted)}
+
+    .sidebar-footer{margin-top:auto; font-size:12px; color:var(--muted); display:flex; gap:8px; align-items:center; justify-content:space-between}
+
+    /* Main area */
+    .main{
+      display:flex; flex-direction:column; gap:12px; padding:18px;
+    }
+    .main-header{display:flex; align-items:center; gap:12px; justify-content:space-between}
+    .main-title{display:flex; gap:12px; align-items:center}
+    .group-name{font-size:18px; font-weight:700}
+    .controls{display:flex; gap:8px; align-items:center}
+
+    .card{
+      background: linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.02));
+      border-radius:12px; padding:12px; border:1px solid rgba(255,255,255,0.02);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.01);
+    }
+
+    .chat-window{flex:1; overflow:auto; padding:12px; display:flex; flex-direction:column; gap:10px}
+    .message{max-width:75%; padding:10px 12px; border-radius:12px; background:var(--glass); font-size:14px; color: #e6eef8; box-shadow: 0 2px 6px rgba(2,6,23,0.6);}
+    .me{align-self:flex-end; background:linear-gradient(90deg,var(--accent),var(--accent-2)); color:white;}
+    .other{align-self:flex-start; background:rgba(255,255,255,0.02)}
+    .message .meta{font-size:11px; color:var(--muted); margin-top:6px}
+
+    .input-row{display:flex; gap:8px; align-items:center}
+    .text-input{flex:1; padding:10px 12px; border-radius:12px; background:transparent; border:1px solid rgba(255,255,255,0.03); color:inherit}
+    .btn{padding:10px 12px; border-radius:10px; cursor:pointer; border:0; background:rgba(255,255,255,0.03); font-weight:600}
+    .btn.primary{background:linear-gradient(90deg,var(--accent),var(--accent-2)); color:white}
+    .btn.warn{background:linear-gradient(90deg,var(--danger),#ff7a7a); color:white}
+
+    .media-grid{display:flex; gap:8px; flex-wrap:wrap}
+    .media-item{width:120px; height:80px; border-radius:8px; overflow:hidden; display:flex; align-items:center; justify-content:center; background:#071627; cursor:pointer}
+
+    /* Profile modal */
+    .modal{
+      position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:40;
+    }
+    .modal.show{display:flex}
+    .modal-back{position:absolute; inset:0; background:rgba(0,0,0,0.6)}
+    .modal-card{position:relative; z-index:2; width:420px; border-radius:12px; padding:18px; background:linear-gradient(180deg,#071028, #071a2b); border:1px solid rgba(255,255,255,0.03)}
+
+    /* small helpers */
+    .muted{color:var(--muted)}
+    input[type=file]{display:none}
+    .small{font-size:12px}
+    .control-row{display:flex; gap:8px; align-items:center}
+    .pill{padding:6px 8px; border-radius:999px; background:rgba(255,255,255,0.02); font-size:13px}
+    .danger{color:var(--danger); font-weight:700}
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="group-header">
+        <div class="avatar" id="groupAvatar">GC</div>
+        <div>
+          <div class="group-title" id="groupTitle">Mini Group</div>
+          <div class="group-sub" id="groupSubtitle">Telegram Web App — single page</div>
+        </div>
+      </div>
+
+      <div class="tabs" id="tabs">
+        <div class="tab active" data-tab="chat">Чат</div>
+        <div class="tab" data-tab="media">Медиа</div>
+        <div class="tab" data-tab="members">Участники</div>
+        <div class="tab" data-tab="settings">Настройки</div>
+      </div>
+
+      <div class="card" style="padding:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div class="small muted">Группа</div>
+          <button class="pill" id="openProfileBtn">Профиль</button>
+        </div>
+        <div style="margin-top:10px; display:flex; gap:8px; align-items:center;">
+          <div style="flex:1">
+            <div style="font-weight:700" id="tgName">—</div>
+            <div class="muted small" id="tgUsername">@username</div>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center">
+            <button class="btn" id="refreshBtn">⟳</button>
+            <button class="btn" id="leaveBtn">Выйти</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="flex:1; display:flex; flex-direction:column; gap:8px;">
+        <div class="muted small">Участники</div>
+        <div class="members-list card" id="membersList" style="min-height:120px;"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="small muted">v1.0 — MiniApp</div>
+        <div class="small muted">Offline-first</div>
+      </div>
+    </aside>
+
+    <!-- MAIN -->
+    <main class="main">
+      <div class="main-header">
+        <div class="main-title">
+          <div class="avatar" id="topAvatar">GC</div>
+          <div>
+            <div class="group-name" id="mainGroupName">Mini Group</div>
+            <div class="muted small" id="mainStatus">Группа для демонстрации функций</div>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="control-row">
+            <button class="btn" id="btnMuteAll">Mute All</button>
+            <button class="btn" id="btnBanUI">Ban UI</button>
+            <button class="btn primary" id="btnClear">Clear Chat</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="flex:1; display:flex; flex-direction:column;">
+        <div class="chat-window" id="chatWindow" aria-live="polite"></div>
+
+        <div style="margin-top:10px;">
+          <div class="input-row">
+            <input id="messageInput" class="text-input" placeholder="Написать сообщение..." />
+            <input type="file" id="imgUploader" accept="image/*" />
+            <label class="btn" for="imgUploader" title="Отправить фото">🖼️</label>
+
+            <button class="btn" id="recordBtn" title="Записать голосовое">🎙️</button>
+            <button class="btn primary" id="sendBtn">Отправить</button>
+          </div>
+
+          <div style="margin-top:8px; display:flex; gap:8px; align-items:center;">
+            <div class="muted small">Статус: <span id="recordStatus">готов</span></div>
+            <div style="margin-left:auto" class="small muted">Сохранение локально (localStorage)</div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Profile Modal -->
+  <div class="modal" id="profileModal" role="dialog" aria-modal="true">
+    <div class="modal-back" id="modalBack"></div>
+    <div class="modal-card card">
+      <h3 style="margin:0 0 8px 0">Профиль</h3>
+      <div style="display:flex; gap:12px; align-items:center;">
+        <div class="avatar" id="profileAvatar" style="width:84px; height:84px;">U</div>
+        <div style="flex:1">
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input id="displayName" class="text-input" style="padding:8px" placeholder="Имя в чате" />
+            <button class="btn" id="saveProfile">Сохранить</button>
+          </div>
+          <div style="margin-top:8px; display:flex; gap:8px; align-items:center;">
+            <input type="file" id="profilePicUpload" accept="image/*" />
+            <label class="btn" for="profilePicUpload">Выбрать фото</label>
+            <button class="btn" id="removeProfilePic">Удалить</button>
+          </div>
+          <div class="muted small" style="margin-top:8px;">Имя будет подтянуто из Telegram если доступно.</div>
+        </div>
+      </div>
+
+      <hr style="margin:12px 0; border-color:rgba(255,255,255,0.02)">
+      <div style="display:flex; gap:8px; justify-content:flex-end;">
+        <button class="btn" id="closeProfile">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /********************************
+     * Mini Telegram Web App — Single File
+     * Автор: Senior Web Dev
+     * Комментарии на русском — удобно для правок
+     ********************************/
+
+    /* ----- Простые утилиты ----- */
+    const $ = sel => document.querySelector(sel);
+    const $$ = sel => Array.from(document.querySelectorAll(sel));
+    const nowTime = () => new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+
+    /* ----- Хранилище (offline-first) ----- */
+    const STORAGE_KEY = 'mini_tg_group_v1';
+    const defaultState = {
+      me: { id: null, name: 'You', username: null, avatar: null },
+      group: { name: 'Mini Group', subtitle: 'Телеграм мини-группа', avatar: null },
+      members: [], // {id,name,username,avatar,muted:false,banned:false}
+      messages: [] // {id,fromId,fromName,type:'text'|'image'|'voice',text?,mediaUrl?,ts,filename?}
+    };
+    let state = loadState();
+
+    function loadState(){
+      try{
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if(raw) return JSON.parse(raw);
+      }catch(e){}
+      // инициализируем демо членов
+      const s = JSON.parse(JSON.stringify(defaultState));
+      s.members = [
+        {id:1, name:'Алексей', username:'aleksei', avatar:null, muted:false, banned:false},
+        {id:2, name:'Марина', username:'marina', avatar:null, muted:false, banned:false},
+        {id:3, name:'Иван', username:'ivanov', avatar:null, muted:false, banned:false},
+      ];
+      return s;
+    }
+
+    function saveState(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+
+    /* ----- Telegram WebApp integration ----- */
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+
+    function initTelegramData(){
+      if(!tg) {
+        console.warn('Telegram WebApp SDK not found — running in standalone mode.');
+        renderAll();
+        return;
+      }
+
+      try{
+        // включаем адаптацию UI
+        tg.expand();
+      }catch(e){}
+      // initDataUnsafe может содержать user
+      const data = tg.initDataUnsafe || {};
+      const user = data.user || null;
+
+      if(user){
+        // user: {id, first_name, last_name, username, language_code, photo_url?}
+        const name = (user.first_name || '') + (user.last_name ? ' ' + user.last_name : '');
+        state.me.id = user.id || state.me.id;
+        state.me.name = name.trim() || state.me.name;
+        state.me.username = user.username || state.me.username;
+        if(user.photo_url) state.me.avatar = user.photo_url;
+      } else {
+        // пробуем window.Telegram?.WebApp?.initDataUnsafe.user
+      }
+
+      // Подтягиваем имя группы (если есть)
+      if(tg?.initDataUnsafe?.chat) {
+        const chat = tg.initDataUnsafe.chat;
+        state.group.name = chat.title || state.group.name;
+      }
+
+      // если у Telegram есть профиль — добавляем пользователя в members (если нет)
+      if(state.me.id && !state.members.find(m=>m.id===state.me.id)){
+        state.members.unshift({id: state.me.id, name: state.me.name, username: state.me.username, avatar: state.me.avatar, muted:false, banned:false});
+      }
+
+      renderAll();
+    }
+
+    /* ----- Рендеринг UI ----- */
+    function renderAll(){
+      // Group header
+      $('#groupTitle').textContent = state.group.name;
+      $('#mainGroupName').textContent = state.group.name;
+      $('#groupSubtitle').textContent = state.group.subtitle || '';
+      // top avatars
+      const initials = initialsOf(state.me.name || 'G');
+      $('#groupAvatar').innerHTML = avatarHtml(state.group.avatar, initials);
+      $('#topAvatar').innerHTML = avatarHtml(state.group.avatar, initials);
+      $('#tgName').textContent = state.me.name || '—';
+      $('#tgUsername').textContent = state.me.username ? '@' + state.me.username : '';
+      $('#profileAvatar').innerHTML = avatarHtml(state.me.avatar, initials);
+
+      renderMembers();
+      renderMessages();
+    }
+
+    function avatarHtml(url, initials){
+      if(url) return `<img src="${url}" alt="avatar" style="width:100%;height:100%;object-fit:cover">`;
+      return `<span style="display:block;width:100%;height:100%;line-height:56px;text-align:center">${initials}</span>`;
+    }
+
+    function initialsOf(str){
+      if(!str) return 'U';
+      const parts = str.trim().split(/\s+/);
+      if(parts.length==1) return parts[0].slice(0,2).toUpperCase();
+      return (parts[0][0]+parts[1][0]).toUpperCase();
+    }
+
+    function renderMembers(){
+      const container = $('#membersList');
+      container.innerHTML = '';
+      state.members.filter(m=>!m.banned).forEach(m => {
+        const el = document.createElement('div');
+        el.className = 'member';
+        el.dataset.id = m.id;
+        el.innerHTML = `
+          <div style="width:40px;height:40px;border-radius:50%;overflow:hidden;background:linear-gradient(90deg,var(--accent),var(--accent-2));display:flex;align-items:center;justify-content:center">
+            ${ m.avatar ? `<img src="${m.avatar}" style="width:100%;height:100%;object-fit:cover">` : `<div style="font-weight:700;color:#fff">${initialsOf(m.name)}</div>` }
+          </div>
+          <div style="flex:1">
+            <div class="name">${m.name}</div>
+            <div class="meta">${m.username ? '@'+m.username : ''} ${m.muted ? ' • muted' : ''}</div>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="btn small" data-act="mute" data-id="${m.id}">${m.muted ? 'unmute' : 'mute'}</button>
+            <button class="btn small" data-act="ban" data-id="${m.id}">ban</button>
+          </div>
+        `;
+        container.appendChild(el);
+      });
+
+      // attach actions
+      container.querySelectorAll('[data-act]').forEach(btn=>{
+        btn.onclick = (e=>{
+          const id = Number(btn.dataset.id);
+          const act = btn.dataset.act;
+          if(act==='mute') toggleMute(id);
+          if(act==='ban') toggleBan(id);
+        });
+      });
+    }
+
+    function renderMessages(){
+      const windowEl = $('#chatWindow');
+      windowEl.innerHTML = '';
+      state.messages.forEach(msg=>{
+        const el = document.createElement('div');
+        el.className = 'message ' + (msg.fromId === state.me.id ? 'me' : 'other');
+        el.innerHTML = messageHtml(msg);
+        windowEl.appendChild(el);
+      });
+      windowEl.scrollTop = windowEl.scrollHeight;
+    }
+
+    function messageHtml(m){
+      const who = m.fromName || 'Unknown';
+      let body = '';
+      if(m.type==='text'){
+        body = `<div>${escapeHtml(m.text)}</div>`;
+      } else if(m.type==='image'){
+        body = `<div><img src="${m.mediaUrl}" style="max-width:100%;border-radius:8px"></div>`;
+        if(m.text) body += `<div style="margin-top:6px">${escapeHtml(m.text)}</div>`;
+      } else if(m.type==='voice'){
+        const audioUrl = m.mediaUrl;
+        body = `<div style="display:flex;flex-direction:column; gap:8px;">
+                  <audio controls src="${audioUrl}"></audio>
+                  <div class="small muted">Файл: ${m.filename || 'voice.m4p'}</div>
+                </div>`;
+      }
+      return `${body}<div class="meta small muted">${who} • ${m.ts || nowTime()}</div>`;
+    }
+
+    function escapeHtml(s){
+      if(!s) return '';
+      return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+    }
+
+    /* ----- Actions: send message, upload photo, record voice ----- */
+    $('#sendBtn').addEventListener('click', sendTextMessage);
+    $('#messageInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter') sendTextMessage(); });
+
+    function sendTextMessage(){
+      const text = $('#messageInput').value.trim();
+      if(!text) return;
+      const me = state.me;
+      if(isMuted(me.id)) { alert('Вы замьючены.'); return; }
+      const msg = {
+        id: Date.now(),
+        fromId: me.id || 0,
+        fromName: me.name || 'You',
+        type: 'text',
+        text,
+        ts: nowTime()
+      };
+      state.messages.push(msg);
+      saveState(); renderMessages();
+      $('#messageInput').value = '';
+    }
+
+    // Image upload
+    $('#imgUploader').addEventListener('change', async (e)=>{
+      const f = e.target.files[0];
+      if(!f) return;
+      const url = URL.createObjectURL(f);
+      const me = state.me;
+      if(isMuted(me.id)) { alert('Вы замьючены.'); return; }
+      const msg = {
+        id: Date.now(),
+        fromId: me.id || 0,
+        fromName: me.name || 'You',
+        type: 'image',
+        mediaUrl: url,
+        text: f.name,
+        ts: nowTime()
+      };
+      state.messages.push(msg);
+      saveState(); renderMessages();
+      e.target.value = '';
+    });
+
+    /* Voice recording: пытаемся записать в m4a/mp4, иначе webm, но при сохранении даём расширение .m4p (по запросу) */
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let currentMime = '';
+    const recordBtn = $('#recordBtn');
+    recordBtn.addEventListener('click', toggleRecord);
+
+    async function toggleRecord(){
+      if(mediaRecorder && mediaRecorder.state === 'recording'){
+        mediaRecorder.stop();
+        return;
+      }
+      // start recording
+      try{
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // пробуем несколько mimeTypes
+        const mimeCandidates = ['audio/mp4','audio/m4a','audio/mp3','audio/webm','audio/webm;codecs=opus'];
+        let mime = '';
+        for(const m of mimeCandidates){
+          if(MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)){
+            mime = m; break;
+          }
+        }
+        currentMime = mime || '';
+        mediaRecorder = new MediaRecorder(stream, currentMime ? {mimeType: currentMime} : undefined);
+        audioChunks = [];
+        mediaRecorder.ondataavailable = e => { if(e.data && e.data.size) audioChunks.push(e.data); };
+        mediaRecorder.onstart = () => { $('#recordStatus').textContent = 'recording...'; recordBtn.textContent = '■'; recordBtn.classList.add('danger'); };
+        mediaRecorder.onstop = handleRecordingStop;
+        mediaRecorder.start();
+        // auto stop in 3 minutes safety
+        setTimeout(()=>{ if(mediaRecorder && mediaRecorder.state==='recording') mediaRecorder.stop(); }, 3*60*1000);
+      }catch(err){
+        alert('Ошибка доступа к микрофону: ' + err.message);
+      }
+    }
+
+    function handleRecordingStop(){
+      $('#recordStatus').textContent = 'обработка...';
+      recordBtn.textContent = '🎙️'; recordBtn.classList.remove('danger');
+      const blob = new Blob(audioChunks, { type: currentMime || 'audio/webm' });
+      const url = URL.createObjectURL(blob);
+      // сохраняем локально — создаём запись message с filename .m4p
+      const fname = `voice_${Date.now()}.m4p`; // имя с нужным расширением по запросу
+      const msg = {
+        id: Date.now(),
+        fromId: state.me.id || 0,
+        fromName: state.me.name || 'You',
+        type: 'voice',
+        mediaUrl: url,
+        filename: fname,
+        ts: nowTime()
+      };
+      state.messages.push(msg);
+      saveState(); renderMessages();
+      $('#recordStatus').textContent = 'готов';
+    }
+
+    /* Mute / Ban logic */
+    function toggleMute(id){
+      const m = state.members.find(x=>x.id===id);
+      if(!m) return;
+      m.muted = !m.muted;
+      saveState(); renderMembers(); renderAll();
+    }
+    function toggleBan(id){
+      const m = state.members.find(x=>x.id===id);
+      if(!m) return;
+      const confirmBan = confirm(`${m.name} — вы уверены, ${m.banned ? 'разбанить' : 'забанить'}?`);
+      if(!confirmBan) return;
+      m.banned = !m.banned;
+      saveState(); renderMembers(); renderAll();
+    }
+    function isMuted(id){ const m = state.members.find(x=>x.id===id); return m ? m.muted : false; }
+
+    /* UI controls */
+    $('#openProfileBtn').addEventListener('click', ()=> showProfile());
+    $('#closeProfile').addEventListener('click', ()=> hideProfile());
+    $('#modalBack').addEventListener('click', ()=> hideProfile());
+    $('#saveProfile').addEventListener('click', saveProfile);
+    $('#profilePicUpload').addEventListener('change', (e)=> {
+      const f = e.target.files[0]; if(!f) return;
+      const url = URL.createObjectURL(f);
+      state.me.avatar = url;
+      $('#profileAvatar').innerHTML = avatarHtml(url, initialsOf(state.me.name));
+      renderAll(); saveState();
+    });
+    $('#removeProfilePic').addEventListener('click', ()=>{
+      state.me.avatar = null; $('#profileAvatar').innerHTML = avatarHtml(null, initialsOf(state.me.name)); renderAll(); saveState();
+    });
+
+    $('#refreshBtn').addEventListener('click', ()=> { initTelegramData(); });
+    $('#leaveBtn').addEventListener('click', ()=> { if(confirm('Выйти из группы?')) { alert('Вы покинули группу (локально)'); }});
+
+    $('#btnClear').addEventListener('click', ()=> { if(confirm('Очистить чат?')){ state.messages=[]; saveState(); renderMessages(); }});
+    $('#btnMuteAll').addEventListener('click', ()=> {
+      const action = confirm('Mute all participants?') ? 'mute' : null;
+      if(action){
+        for(const m of state.members) if(m.id !== state.me.id) m.muted = true;
+        saveState(); renderMembers();
+      }
+    });
+    $('#btnBanUI').addEventListener('click', ()=> {
+      // UI demo: покажем список банов в alert
+      const banned = state.members.filter(m=>m.banned).map(m=>m.name);
+      alert('Забаненные: ' + (banned.length ? banned.join(', ') : 'нет'));
+    });
+
+    function showProfile(){
+      $('#displayName').value = state.me.name || '';
+      $('#profileModal').classList.add('show');
+    }
+    function hideProfile(){
+      $('#profileModal').classList.remove('show');
+    }
+    function saveProfile(){
+      const v = $('#displayName').value.trim();
+      if(v) state.me.name = v;
+      // обновляем/создаём участника с этим id
+      if(state.me.id){
+        let member = state.members.find(m=>m.id===state.me.id);
+        if(member){
+          member.name = state.me.name; member.avatar = state.me.avatar;
+        } else {
+          state.members.unshift({id:state.me.id, name:state.me.name, username:state.me.username, avatar:state.me.avatar, muted:false, banned:false});
+        }
+      }
+      saveState(); renderAll(); hideProfile();
+    }
+
+    /* Tabs */
+    $$('#tabs .tab').forEach(t=>{
+      t.addEventListener('click', ()=>{
+        $$('#tabs .tab').forEach(x=>x.classList.remove('active'));
+        t.classList.add('active');
+        const tab = t.dataset.tab;
+        onTabChange(tab);
+      });
+    });
+
+    function onTabChange(tab){
+      if(tab==='chat'){
+        $('#chatWindow').parentElement.style.display = 'flex';
+      } else if(tab==='media'){
+        // показать медиа
+        showMediaTab();
+      } else if(tab==='members'){
+        // прокрутка к списку
+        document.querySelector('.members-list').scrollIntoView({behavior:'smooth', block:'start'});
+      } else if(tab==='settings'){
+        showSettingsTab();
+      }
+    }
+
+    function showMediaTab(){
+      const container = $('#chatWindow');
+      container.innerHTML = '';
+      const media = state.messages.filter(m=>m.type==='image' || m.type==='voice').reverse();
+      if(media.length===0) {
+        container.innerHTML = `<div class="muted small">Медиа отсутствуют</div>`;
+        return;
+      }
+      const grid = document.createElement('div');
+      grid.className = 'media-grid';
+      media.forEach(m=>{
+        const item = document.createElement('div');
+        item.className = 'media-item';
+        if(m.type==='image'){
+          item.innerHTML = `<img src="${m.mediaUrl}" style="width:100%;height:100%;object-fit:cover">`;
+          item.onclick = ()=> { openPreview(m.mediaUrl, 'image'); };
+        } else if(m.type==='voice'){
+          item.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center"><div>🔊</div><div class="small muted">${m.filename||'voice'}</div></div>`;
+          item.onclick = ()=> { openPreview(m.mediaUrl, 'audio', m.filename); };
+        }
+        grid.appendChild(item);
+      });
+      container.appendChild(grid);
+    }
+
+    function showSettingsTab(){
+      const container = $('#chatWindow');
+      container.innerHTML = `
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div class="card small">Приватность: demo режим — все данные хранятся локально.</div>
+          <div class="card small">Экспорт: <button class="btn" id="exportBtn">Экспортировать JSON</button></div>
+          <div class="card small">Импорт: <input type="file" id="importFile" accept="application/json" /></div>
+        </div>
+      `;
+      $('#exportBtn').addEventListener('click', ()=>{
+        const data = JSON.stringify(state,null,2);
+        const blob = new Blob([data], {type:'application/json'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = 'mini_group_export.json'; a.click();
+      });
+      $('#importFile')?.addEventListener('change', (e)=>{
+        const f = e.target.files[0]; if(!f) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try{
+            const parsed = JSON.parse(reader.result);
+            Object.assign(state, parsed);
+            saveState(); renderAll(); alert('Импорт завершён');
+          }catch(err){ alert('Ошибка импорта: ' + err.message); }
+        };
+        reader.readAsText(f);
+      });
+    }
+
+    function openPreview(url, type='image', filename=''){
+      // простой лайв-превью в новом окне/табе
+      if(type==='image') window.open(url, '_blank');
+      else if(type==='audio'){
+        // открываем аудио в новом окне с плеером и ссылкой скачать с .m4p extension
+        const w = window.open();
+        w.document.write(`<title>Voice</title>
+          <body style="background:#071426;color:#e6eef8;display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
+            <div style="text-align:center">
+              <audio controls src="${url}"></audio><div style="margin-top:8px"><a href="${url}" download="${filename||'voice.m4p'}" style="color:#9cc3ff">Скачать (${filename||'voice.m4p'})</a></div>
+            </div>
+          </body>`);
+      }
+    }
+
+    /* ----- Helpers ----- */
+    function escapeHtmlAttr(s){ return (''+s).replaceAll('"','&quot;'); }
+
+    /* ----- Init app ----- */
+    renderAll();
+    initTelegramData();
+
+    // Save on unload to keep state
+    window.addEventListener('beforeunload', saveState);
+
+    /* --- Небольшая имитация: если Telegram передал фото в initDataUnsafe.user.photo_url, подтянем его --- */
+    (function tryAutoFillFromTelegram(){
+      if(!tg) return;
+      try{
+        const u = tg.initDataUnsafe?.user;
+        if(u && u.photo_url && !state.me.avatar){
+          state.me.avatar = u.photo_url;
+          saveState(); renderAll();
+        }
+        // также подтянем chat title
+        const chat = tg.initDataUnsafe?.chat;
+        if(chat && chat.title){
+          state.group.name = chat.title;
+          saveState(); renderAll();
+        }
+      }catch(e){}
+    })();
+
+    /* End of file */
+  </script>
+</body>
+</html>
